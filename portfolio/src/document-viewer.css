@@ -109,14 +109,29 @@
 @media(prefers-reduced-motion:reduce){.document-paper{transition:none}}
 html[data-motion=off] .document-paper{transition:none}
 
-/* Native SVG pointer: screenshot-inspired silhouette, zero tracking lag, real OS hit testing. */
+/* Native hardware pointer: pre-rasterized 24x30 PNG bitmap + strict inheritance so moving across DOM nodes never triggers Blink/WebKit SVG re-rasterization or flickers to the OS cursor. */
 @media(hover:hover) and (pointer:fine){
- body,body *{cursor:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2230%22%20viewBox%3D%220%200%2032%2040%22%3E%3Cpath%20d%3D%22M4.4%203.1%2028%2025.4c-9.9-1.4-15.8%201.8-23.7%2011.2L4.4%203.1Z%22%20transform%3D%22translate%280%201.1%29%22%20fill%3D%22%23000%22%20opacity%3D%22.32%22%2F%3E%3Cpath%20d%3D%22M4.4%203.1%2028%2025.4c-9.9-1.4-15.8%201.8-23.7%2011.2L4.4%203.1Z%22%20fill%3D%22%23c5f58a%22%20stroke%3D%22%23102014%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m6.3%207.7%2016.4%2015.2c-6.9.1-11.1%202.5-16.2%207.4L6.3%207.7Z%22%20fill%3D%22%23e5ffc7%22%20opacity%3D%22.26%22%2F%3E%3C%2Fsvg%3E") 3 2,auto}
- input,textarea,[contenteditable=true]{cursor:text}
- button:disabled,[aria-disabled=true]{cursor:not-allowed}
- .globe-canvas{cursor:grab}.globe-canvas:active{cursor:grabbing}
+ :root{
+  --portfolio-cursor-svg:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2230%22%20viewBox%3D%220%200%2032%2040%22%3E%3Cpath%20d%3D%22M4.4%203.1%2028%2025.4c-9.9-1.4-15.8%201.8-23.7%2011.2L4.4%203.1Z%22%20transform%3D%22translate%280%201.1%29%22%20fill%3D%22%23000%22%20opacity%3D%22.32%22%2F%3E%3Cpath%20d%3D%22M4.4%203.1%2028%2025.4c-9.9-1.4-15.8%201.8-23.7%2011.2L4.4%203.1Z%22%20fill%3D%22%23c5f58a%22%20stroke%3D%22%23102014%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m6.3%207.7%2016.4%2015.2c-6.9.1-11.1%202.5-16.2%207.4L6.3%207.7Z%22%20fill%3D%22%23e5ffc7%22%20opacity%3D%22.26%22%2F%3E%3C%2Fsvg%3E") 3 2,auto;
+  --portfolio-cursor-png:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAeCAYAAAA2Lt7lAAAACXBIWXMAAAAAAAAAAQCEeRdzAAADoElEQVR4nLXWWUgUcRwH8PnPuYetZWZBajfZ4VbaavdB5a3ZoSEWRUVBPdRDEZJF0WWQaKWWa4GC9FK9+FLRSae3qR30km9CUBRl7bo7s79+/92ZUWvV1ewP/x0Y2O9n5j//32+GYXyDMD2DY/7HIISYOYGb+T8Qb5hgFNYETwp18SYxSz3PjyjAinzCRGs4hM4YD6wk7CI9CBngv4EBakJifIYVSh/ul0OmhQFrEA8Qol/APyE+gJBE69ooaIfL8vWXB5WwqAnAGsV81hfN/guiAUnzE2fBix+Fnrdgh+rmQ3L4vHAgRrGA9SlEhYYNJFOgzlmk1HeVwxtEbr7Pk6fYJlOkhGP1GxgyogEpC5IQcBQpTc4KoEg7IjUdx+SZy6cDYxQrOU7PHtI27gXM9t5Bk9MOdFKkDZG7nSfd1nVRiEi3OH7oiAakxiT3BbzIz3JoReTR5zNuW3o0Re7wvL5eAdWKBqT5A+hsQOS1Yodn38+7l2fHUOQpL3BSoIgOxKbM8QvoiGyHV44L8rod8cCYDI28yFm8CWRgRAPSvUC3f8CL/CqHFjce3UVyxr5lwJgNb3mRD1MRYTAgY2HqwICGNHfbodlzSc4+tBqYIONHQeInDYT0AuZCPQUc/QN0NiJCj61QKm8/nghklKmTl/io/hANWG9LCwSogEaHbwvT2Qplyt5zaUAspi+swMWqmYI/INOWjoCrSGn0C2Dx/bwKDY4yeA1XsNKvetqhTG6BS/IHuNKddy3HExw59hveyRIt1w8Q/RfQrAbXO0qw6Eo9da4L8o3Ww5BflQtbjyZA0u7FsCpnIaTuWQoRCyIheHIoCCYxuTeiARvi/gIqoLarBK/4MjzvOq+cqN4GcdjSLREhLqyFJobjqhjCnsb/HsGEPMEsnTaFBlUikNkb4FVgY1yGD6DPgO6W2l8XcY0vekof7APaykmQsQNDj7AcO4N2WFrP9J1BGL+9XD+lAZviEWhwF2M3xSXpLgZcDmXnyRSQxllcjMjnYx8ykr4RnFpkvkm8k151n46rA4vWW6HWWaggAk++npVX59poW3iHD24e6Qnl/wwYbGjAZvoMWqBYuf/plByTPAcYg3gPe45BDRb8r0SgAMNkrcBG9ux7gXN+wiwafltvzYP0mkEB7y/LZmEle1bmxAIjCTXDfbn0C4hmacvoqeNADDE/ZntejyPyAaZ+eInplvAxbbgFzSMZ/iek9ZBhfT0EOkY0/DfnVk8Cl9qkLwAAAABJRU5ErkJggg==") 3 2,default;
+ }
+ html{cursor:var(--portfolio-cursor-png) !important}
+ body{cursor:var(--portfolio-cursor-svg)}
+ #root,.portfolio-app,.document-backdrop,.dialog-backdrop,.mobile-menu-overlay{min-height:100vh;cursor:var(--portfolio-cursor-png) !important}
+ #root *:not(input):not(textarea):not([contenteditable=true]):not(:disabled):not([aria-disabled=true]),
+ #root *::before,
+ #root *::after,
+ .document-backdrop *:not(input):not(textarea):not(:disabled):not([aria-disabled=true]),
+ .dialog-backdrop *:not(input):not(textarea):not(:disabled):not([aria-disabled=true]),
+ .mobile-menu-overlay *:not(input):not(textarea):not(:disabled):not([aria-disabled=true]){
+  cursor:inherit !important;
+ }
+ a svg,button svg,.showcase-station-pill svg,.showcase-station-open svg{pointer-events:none}
+ input,textarea,[contenteditable=true]{cursor:text !important}
+ button:disabled,[aria-disabled=true]{cursor:not-allowed !important}
+ .globe-canvas{cursor:grab !important}.globe-canvas:active{cursor:grabbing !important}
 }
-@media(forced-colors:active){body,body *{cursor:auto}a,button{cursor:pointer}input,textarea{cursor:text}}
+@media(forced-colors:active){html,body,body *,#root,#root *{cursor:auto !important}a,button{cursor:pointer !important}input,textarea{cursor:text !important}}
 
 .document-fit-page{display:flex;align-items:center;justify-content:center;min-width:36px;min-height:39px;background:transparent;color:#dae6d4;border:1px solid #3b4a3b}.document-fit-page:hover:not(:disabled){background:#22301f;color:var(--lime)}
 @media(max-width:760px){.document-toolbar{gap:8px}.document-fit-page{min-width:30px}.document-text-toggle{font-size:9px;gap:5px}}

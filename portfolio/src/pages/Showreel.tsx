@@ -315,7 +315,6 @@ export function Showreel() {
                 className="film-project-index"
                 onClick={() => focusProjectIn3D(index)}
                 title="Inspect this window in 3D"
-                style={{ cursor: 'pointer' }}
               >
                 {String(index + 1).padStart(2, '0')}
               </span>
