@@ -5,7 +5,6 @@ import { profile } from '../data/content';
 import { PageIntro, ResumeLink, SectionLabel, CopyEmail } from '../components/UI';
 import '../contact.css';
 
-const endpoint = `https://formsubmit.co/ajax/${profile.email}`;
 const web3FormsEndpoint = 'https://api.web3forms.com/submit';
 const web3FormsKey = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_WEB3FORMS_KEY || '';
 const liveContact = 'https://jefrine-correya-portfolio.vercel.app/contact';
@@ -75,15 +74,14 @@ export function Contact() {
 
     pending.current = true;
     setStatus({ kind: 'sending' });
-    const startedAt = Date.now();
     const controller = new AbortController();
     let didTimeout = false;
-    // FormSubmit's SMTP relay takes ~20-25 seconds to deliver and respond (20,548ms measured);
-    // give it a full 45-second window so the browser never aborts the request 0.5s before completion.
+    // FormSubmit takes ~20-25 seconds to deliver. The server relay waits up to 40s upstream and
+    // is capped at 60s by the platform, so the browser must outlast both before giving up.
     const timer = window.setTimeout(() => {
       didTimeout = true;
       controller.abort();
-    }, 45000);
+    }, 58000);
 
     const payload = {
       name: name.trim(),
@@ -95,29 +93,15 @@ export function Contact() {
       _honey: '',
     };
 
-    const host = window.location.hostname;
-    const isPreviewHost = host.endsWith('.run.app') || host.endsWith('.vercel.app');
-
-    async function tryServerRelay(): Promise<boolean> {
-      try {
-        const relayRes = await fetch('/api/contact', {
-          method: 'POST',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify(payload),
-        });
-        const relayData = (await relayRes.json()) as Record<string, unknown>;
-        if (relayRes.ok && (relayData.success === true || relayData.success === 'true')) {
-          setStatus({ kind: 'success', message: 'Message sent. Thank you for getting in touch — I’ll reply to the email address you provided.' });
-          setName('');
-          setEmail('');
-          setMessage('');
-          return true;
-        }
-      } catch {
-        // Fall through to direct browser endpoint or fallback actions
-      }
-      return false;
+    async function sendViaRelay(): Promise<{ ok: boolean; status: number }> {
+      const relayRes = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(payload),
+      });
+      const relayData = (await relayRes.json().catch(() => ({}))) as Record<string, unknown>;
+      return { ok: relayRes.ok && (relayData.success === true || relayData.success === 'true'), status: relayRes.status };
     }
 
     try {
@@ -145,49 +129,27 @@ export function Contact() {
         }
       }
 
-      // On preview domains (.run.app / .vercel.app), use the server relay first so the request
-      // carries the already-activated https://www.jeffsec.in/contact Origin/Referer headers.
-      if (isPreviewHost && (await tryServerRelay())) {
+      // Single delivery path: the server relay. A second browser-side attempt could deliver the
+      // message twice when the first one only looked like it failed.
+      const relay = await sendViaRelay();
+      if (relay.ok) {
+        setStatus({ kind: 'success', message: 'Message sent. Thank you for getting in touch — I’ll reply to the email address you provided.' });
+        setName('');
+        setEmail('');
+        setMessage('');
         return;
       }
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        credentials: 'omit',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify(payload),
-      });
-      const result: unknown = await response.json();
-      const data = result && typeof result === 'object' ? result as Record<string, unknown> : {};
-      const providerMessage = typeof data.message === 'string' ? data.message : '';
-      if (/activat|verif|confirm.{0,30}(email|form)|web server/i.test(providerMessage)) {
-        if (!isPreviewHost && Date.now() - startedAt > 250 && (await tryServerRelay())) return;
-        setStatus({
-          kind: 'error',
-          message: 'Email delivery is awaiting one-time activation. Please use the pre-filled email or Gmail buttons below to send your message directly right now. Your message is still here.',
-        });
-        return;
-      }
-      if (response.status === 429) {
+      if (relay.status === 429) {
         setStatus({ kind: 'error', message: 'Too many attempts. Please wait a few minutes before trying again, or email me directly.' });
         return;
       }
-      if (!response.ok || (data.success !== true && data.success !== 'true')) {
-        if (!isPreviewHost && Date.now() - startedAt > 250 && (await tryServerRelay())) return;
-        throw new Error('The email service did not confirm this submission.');
-      }
-      setStatus({ kind: 'success', message: 'Message sent. Thank you for getting in touch — I’ll reply to the email address you provided.' });
-      setName('');
-      setEmail('');
-      setMessage('');
+      throw new Error('The email service did not confirm this submission.');
     } catch {
-      if (!isPreviewHost && Date.now() - startedAt > 250 && (await tryServerRelay())) return;
       setStatus({
         kind: 'error',
         timedOut: didTimeout,
         message: didTimeout
-          ? 'FormSubmit’s server took longer than expected to respond, so we prepared your complete message for direct send below. Your message is still here.'
+          ? 'The email service took longer than expected to respond, so your message may not have been delivered. It is still here; use the buttons below to send it directly.'
           : 'We couldn’t confirm the send. Your message is still here. Check your connection before trying again, or email me directly.',
       });
     } finally {
