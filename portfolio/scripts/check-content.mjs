@@ -31,12 +31,12 @@ const repos = JSON.parse(await readFile('src/data/repository-index.json', 'utf8'
 assert.equal(repos.length, 26);
 const resume = await readFile(`public${profile.resume}`);
 assert.equal(resume.subarray(0, 4).toString(), '%PDF');
-assert.equal(createHash('sha256').update(resume).digest('hex'), 'a54d1ceb4324a7ddf5448e5fdaa6b2a0c64e570392968eb759d91f680251b555', 'Updated uploaded résumé preserved byte-for-byte');
+assert.equal(createHash('sha256').update(resume).digest('hex'), 'dc7713cea38c4cd02251451a20598800152a9b1fa0166c2e6488dfd98e2eb307', 'Updated uploaded résumé preserved byte-for-byte');
 
 assert.equal(profile.timeZone, 'Asia/Qatar');
 const documents = JSON.parse(await readFile('src/data/documents.json', 'utf8'));
 const expectedDocuments = {
-  resume: 'a54d1ceb4324a7ddf5448e5fdaa6b2a0c64e570392968eb759d91f680251b555',
+  resume: 'dc7713cea38c4cd02251451a20598800152a9b1fa0166c2e6488dfd98e2eb307',
   cicsa: 'e545bb08920e10d5f2b7ef6a119cacc4f94a8400ca80c349b5cb6bcfdf1af2ec',
   csa: 'b621e75367fd10b2ebb3e69525a68b8b3b3ece5b6797b5bf29c9798b6363d8a8',
   experience: '3d6fae5e6dfc767b04c3fc9c50b7898dc2905916acb4d1c0c87d42b7d107f741',

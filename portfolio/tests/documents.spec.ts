@@ -100,5 +100,5 @@ test('old résumé URL still returns the original bytes without a duplicate stor
   const response = await request.get('/assets/jeffresume%20.pdf');
   expect(response.ok()).toBe(true);
   const crypto = await import('node:crypto');
-  expect(crypto.createHash('sha256').update(await response.body()).digest('hex')).toBe('a54d1ceb4324a7ddf5448e5fdaa6b2a0c64e570392968eb759d91f680251b555');
+  expect(crypto.createHash('sha256').update(await response.body()).digest('hex')).toBe('dc7713cea38c4cd02251451a20598800152a9b1fa0166c2e6488dfd98e2eb307');
 });
