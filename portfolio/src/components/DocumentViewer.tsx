@@ -92,7 +92,7 @@ function DocumentViewer({ selected, select, close }: { selected: DocumentId; sel
     } else {
       fitPage();
     }
-  }, [selected, document.id, fitPage]);
+  }, [selected]);
   const size = `${(document.bytes / 1024).toFixed(0)} KB`;
   return <div className="document-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="document-viewer" role="dialog" aria-modal="true" aria-labelledby="document-viewer-title" aria-describedby="document-viewer-description" data-document-viewer ref={dialog}>
@@ -126,7 +126,7 @@ function DocumentViewer({ selected, select, close }: { selected: DocumentId; sel
               {failed && <div className="document-load-error" role="status"><FileText size={28} /><h3>Preview unavailable on this connection.</h3><p>You can still read the text version above or choose to save the original PDF below.</p></div>}
               <div className="document-pages" key={document.id}>
                 {document.pages.map((page, index) => <figure className="document-paper" style={{ width: `${zoom * 100}%`, maxWidth: `${820 * zoom}px` }} key={page.image}>
-                  <img src={asset(page.image)} width={page.width} height={page.height} alt={`${document.title}, original document preview, page ${index + 1} of ${document.pages.length}`} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" onLoad={() => { if (index === 0) setLoaded(true); }} onError={() => setFailed(true)} />
+                  <img src={asset(page.image)} width={page.width} height={page.height} alt={`${document.title}, original document preview, page ${index + 1} of ${document.pages.length}`} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" ref={el => { if (el && el.complete && el.naturalWidth > 0 && index === 0) setLoaded(true); }} onLoad={() => { if (index === 0) setLoaded(true); }} onError={() => setFailed(true)} />
                   <figcaption>PAGE {index + 1} / {document.pages.length} · ORIGINAL PROVIDED DOCUMENT</figcaption>
                 </figure>)}
               </div>
