@@ -8,6 +8,44 @@ import { asset, useDialog } from '../hooks/useExperience';
 export type DocumentId = 'resume' | 'cicsa' | 'csa' | 'experience';
 export const documents = documentInventory;
 export const getDocument = (id: DocumentId) => documents.find(document => document.id === id)!;
+// Admin overrides: when a document is uploaded via /admin, the API state
+// replaces pdf/preview/text together. Static inventory is the fallback.
+type AdminDoc = { pdf: string; preview?: string | null; text?: string; bytes?: number; width?: number; height?: number };
+let adminDocs: Record<string, AdminDoc> = {};
+let adminLoaded = false;
+const adminListeners = new Set<() => void>();
+function loadAdminDocs() {
+  if (adminLoaded || typeof window === 'undefined') return;
+  adminLoaded = true;
+  fetch('/api/admin?action=state').then(r => r.ok ? r.json() : null).then(data => {
+    if (data?.documents && Object.keys(data.documents).length) {
+      adminDocs = data.documents;
+      adminListeners.forEach(fn => fn());
+    }
+  }).catch(() => {});
+}
+function useAdminDocs() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    loadAdminDocs();
+    const fn = () => force(v => v + 1);
+    adminListeners.add(fn);
+    return () => { adminListeners.delete(fn); };
+  }, []);
+  return adminDocs;
+}
+function mergedDocument(id: DocumentId) {
+  const base = getDocument(id);
+  const over = adminDocs[id];
+  if (!over?.pdf) return base;
+  return {
+    ...base,
+    pdf: over.pdf,
+    bytes: over.bytes || base.bytes,
+    text: over.text || base.text,
+    pages: over.preview ? [{ image: over.preview, width: over.width || base.pages[0].width, height: over.height || base.pages[0].height }] : base.pages,
+  };
+}
 const DocumentsContext = createContext({ openDocument: (_id: DocumentId) => {} });
 export const useDocuments = () => useContext(DocumentsContext);
 
@@ -24,7 +62,8 @@ export function DocumentProvider({ children }: { children: ReactNode }) {
 }
 
 function DocumentViewer({ selected, select, close }: { selected: DocumentId; select: (id: DocumentId) => void; close: () => void }) {
-  const document = getDocument(selected);
+  useAdminDocs();
+  const document = mergedDocument(selected);
   const dialog = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);

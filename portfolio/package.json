@@ -17,6 +17,7 @@
     "native:verify": "node scripts/native-clean/verify-source.mjs && python scripts/native-clean/verify-media.py"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.0",
     "gsap": "^3.12.5",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",

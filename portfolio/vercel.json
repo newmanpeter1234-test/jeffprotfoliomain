@@ -3,6 +3,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
       "source": "/assets/jeffresume(.*)",
       "destination": "/documents/jefrine-correya-resume.pdf"
     },

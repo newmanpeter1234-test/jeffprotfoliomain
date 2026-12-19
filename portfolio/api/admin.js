@@ -1,0 +1,157 @@
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { put, list } from '@vercel/blob';
+
+export const config = { maxDuration: 60 };
+const MAX_PDF = 2.5 * 1024 * 1024;
+const DOC_IDS = ['resume', 'cicsa', 'csa', 'experience'];
+const hits = new Map();
+
+function json(res, code, obj) { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); }
+function sign(data) { return crypto.createHmac('sha256', process.env.SESSION_SECRET || 'dev').update(data).digest('base64url'); }
+function makeCookie() { const exp = Date.now() + 8 * 3600e3; const p = Buffer.from(JSON.stringify({ exp })).toString('base64url'); return `${p}.${sign(p)}`; }
+function authed(req) {
+  const c = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('jeffsec_admin='));
+  if (!c) return false;
+  const [p, s] = c.slice(14).split('.');
+  if (!p || !s || sign(p) !== s) return false;
+  try { return JSON.parse(Buffer.from(p, 'base64url')).exp > Date.now(); } catch { return false; }
+}
+function rateLimited(req) {
+  const ip = (req.headers['x-forwarded-for'] || 'x').split(',')[0].trim();
+  const now = Date.now(); const arr = (hits.get(ip) || []).filter(t => now - t < 15 * 60e3);
+  arr.push(now); hits.set(ip, arr); return arr.length > 8;
+}
+async function readBody(req) {
+  const chunks = []; let size = 0;
+  for await (const ch of req) { size += ch.length; if (size > 4.4 * 1024 * 1024) throw new Error('too large'); chunks.push(ch); }
+  return Buffer.concat(chunks);
+}
+// Basic PDF text extraction: inflate FlateDecode streams, pull Tj/TJ strings.
+export function extractPdfText(buf) {
+  let out = [];
+  const s = buf.toString('latin1');
+  let idx = 0;
+  while (true) {
+    const a = s.indexOf('stream', idx); if (a < 0) break;
+    let start = a + 6; if (s[start] === '\r') start++; if (s[start] === '\n') start++;
+    const b = s.indexOf('endstream', start); if (b < 0) break;
+    const raw = buf.subarray(start, b);
+    let dec = null;
+    try { dec = zlib.inflateSync(raw); } catch { try { dec = zlib.inflateSync(raw.subarray(0, raw.length - 1)); } catch {} }
+    const content = (dec ? dec.toString('latin1') : raw.toString('latin1'));
+    // literal strings in Tj / TJ / '
+    const re = /\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[(?:[^\]])*\]\s*TJ/g;
+    let m;
+    while ((m = re.exec(content))) {
+      const parts = m[0].match(/\((?:\\.|[^\\()])*\)/g) || [];
+      for (const p of parts) out.push(p.slice(1, -1).replace(/\\([()\\])/g, '$1').replace(/\\n/g, '\n').replace(/\\r/g, ''));
+      out.push(' ');
+    }
+    // hex strings <...> Tj
+    const hre = /<([0-9A-Fa-f\s]+)>\s*Tj/g;
+    while ((m = hre.exec(content))) {
+      const hex = m[1].replace(/\s/g, '');
+      let t = '';
+      for (let i = 0; i + 1 < hex.length; i += 2) t += String.fromCharCode(parseInt(hex.substr(i, 2), 16));
+      out.push(t, ' ');
+    }
+    idx = b + 9;
+  }
+  return out.join('').replace(/\u0000/g, '');
+}
+const ID_RULES = [
+  ['QID', /\bQID\b\s*[:#]?\s*\d{6,}/i],
+  ['Qatar ID', /Qatar\s*ID\s*[:#]?\s*\d{6,}/i],
+  ['Passport No', /Passport\s*(No\.?|Number)?\s*[:#]?\s*[A-Z]?\d{6,}/i],
+  ['National ID', /National\s*ID\s*[:#]?\s*\d{6,}/i],
+  ['Emirates ID', /Emirates\s*ID\s*[:#]?\s*\d{6,}/i],
+];
+export function scanText(text) { return ID_RULES.filter(([, re]) => re.test(text)).map(([label]) => label); }
+
+async function getState() {
+  try {
+    const { blobs } = await list({ prefix: 'admin/state.json', limit: 1 });
+    if (!blobs.length) return { documents: {}, settings: {}, backups: [] };
+    const r = await fetch(blobs[0].url, { cache: 'no-store' });
+    if (!r.ok) return { documents: {}, settings: {}, backups: [] };
+    return await r.json();
+  } catch { return { documents: {}, settings: {}, backups: [] }; }
+}
+async function saveState(state) {
+  await put('admin/state.json', JSON.stringify(state), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 });
+}
+
+export default async function handler(req, res) {
+  const url = new URL(req.url, 'https://x');
+  const action = url.searchParams.get('action') || '';
+  try {
+    if (req.method === 'GET' && action === 'state') {
+      const state = await getState();
+      return json(res, 200, { documents: state.documents || {}, settings: state.settings || {} });
+    }
+    if (req.method === 'POST' && action === 'login') {
+      if (rateLimited(req)) return json(res, 429, { error: 'Too many tries. Wait 15 minutes.' });
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const expected = process.env.ADMIN_PASSWORD || '';
+      const a = crypto.createHash('sha256').update(String(body.password || '')).digest();
+      const b = crypto.createHash('sha256').update(expected).digest();
+      if (!expected || !crypto.timingSafeEqual(a, b)) return json(res, 401, { error: 'Wrong password' });
+      res.setHeader('Set-Cookie', `jeffsec_admin=${makeCookie()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${8 * 3600}`);
+      return json(res, 200, { ok: true });
+    }
+    if (!authed(req)) return json(res, 401, { error: 'Login required' });
+    if (req.method === 'POST' && action === 'logout') {
+      res.setHeader('Set-Cookie', 'jeffsec_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && action === 'me') return json(res, 200, { ok: true });
+    if (req.method === 'POST' && action === 'settings') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const state = await getState();
+      state.settings = { ...(state.settings || {}), openToWork: !!body.openToWork, contactEmail: String(body.contactEmail || '').slice(0, 120), contactPhone: String(body.contactPhone || '').slice(0, 40) };
+      await saveState(state);
+      return json(res, 200, { ok: true, settings: state.settings });
+    }
+    if (req.method === 'POST' && action === 'upload') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const id = body.id;
+      if (!DOC_IDS.includes(id)) return json(res, 400, { error: 'Unknown document' });
+      const pdf = Buffer.from(body.pdfBase64 || '', 'base64');
+      if (pdf.length < 100 || pdf.subarray(0, 4).toString() !== '%PDF') return json(res, 400, { error: 'PDF only' });
+      if (pdf.length > MAX_PDF) return json(res, 413, { error: 'PDF too large (max 2.5 MB)' });
+      const serverText = extractPdfText(pdf);
+      const clientText = String(body.text || '').slice(0, 200000);
+      const labels = [...new Set([...scanText(serverText), ...scanText(clientText)])];
+      if (labels.length) return json(res, 422, { error: 'Blocked: ID details found', labels });
+      const ts = Date.now();
+      const pdfBlob = await put(`admin/${id}-${ts}.pdf`, pdf, { access: 'public', addRandomSuffix: false, contentType: 'application/pdf' });
+      let previewUrl = null;
+      if (body.previewBase64) {
+        const png = Buffer.from(body.previewBase64, 'base64');
+        if (png.length > 10 && png.length < 2 * 1024 * 1024) {
+          const pb = await put(`admin/${id}-${ts}-preview.png`, png, { access: 'public', addRandomSuffix: false, contentType: 'image/png' });
+          previewUrl = pb.url;
+        }
+      }
+      const state = await getState();
+      state.documents = state.documents || {};
+      if (state.documents[id]) { state.backups = [...(state.backups || []), { id, at: ts, ...state.documents[id] }].slice(-20); }
+      state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105 };
+      await saveState(state);
+      return json(res, 200, { ok: true, document: state.documents[id] });
+    }
+    if (req.method === 'POST' && action === 'photo') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const img = Buffer.from(body.imageBase64 || '', 'base64');
+      if (img.length < 100 || img.length > 2 * 1024 * 1024) return json(res, 400, { error: 'Image too large or empty' });
+      const blob = await put(`admin/photo-${Date.now()}.png`, img, { access: 'public', addRandomSuffix: false, contentType: 'image/png' });
+      const state = await getState(); state.settings = { ...(state.settings || {}), photo: blob.url };
+      await saveState(state);
+      return json(res, 200, { ok: true, photo: blob.url });
+    }
+    return json(res, 404, { error: 'Unknown action' });
+  } catch (e) {
+    return json(res, 500, { error: String(e.message || e).slice(0, 200) });
+  }
+}
