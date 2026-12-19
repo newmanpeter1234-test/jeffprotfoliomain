@@ -1,33 +1,48 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>jeffsec.in Admin</title>
 <style>
-body{background:#07110b;color:#e8f2e4;font-family:system-ui,sans-serif;margin:0;padding:24px}
-.card{max-width:720px;margin:0 auto;background:#0c1a10;border:1px solid #23402a;border-radius:16px;padding:24px}
-h1{font-size:24px} .lime{color:#b7f26d} label{display:block;margin:14px 0 6px;font-size:14px}
-input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #2c4d34;background:#07110b;color:#e8f2e4;box-sizing:border-box}
-button{background:#b7f26d;color:#07110b;border:0;padding:12px 20px;border-radius:999px;font-weight:700;cursor:pointer;margin-top:16px}
+*{box-sizing:border-box}
+body{background:#07110b;color:#e8f2e4;font-family:system-ui,sans-serif;margin:0;padding:14px}
+header{display:flex;align-items:center;gap:14px;max-width:1500px;margin:0 auto 12px}
+h1{font-size:22px;margin:0;white-space:nowrap}.lime{color:#b7f26d}
+header .spacer{flex:1}
+.toast{position:fixed;top:14px;right:14px;z-index:50;max-width:min(440px,90vw);padding:12px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transform:translateY(-6px);transition:.25s;border:1px solid #2c4d34;background:#0c1a10;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.toast.show{opacity:1;transform:none}.toast.ok{border-color:#b7f26d;color:#dff5c8}.toast.err{border-color:#ff7a7a;color:#ffd7d7}
+.card{max-width:460px;margin:8vh auto;background:#0c1a10;border:1px solid #23402a;border-radius:16px;padding:24px}
+body.authed .card{max-width:1500px;margin:0 auto;padding:16px}
+#panel{display:grid;grid-template-columns:1.25fr .85fr 1fr;gap:16px;align-items:start}
+.col{background:#0c1a10;border:1px solid #23402a;border-radius:16px;padding:16px;min-width:0}
+h2{font-size:16px;margin:0 0 6px;color:#b7f26d}
+label{display:block;margin:12px 0 5px;font-size:13px;color:#cfe3c6}
+input,select{width:100%;padding:10px;border-radius:10px;border:1px solid #2c4d34;background:#07110b;color:#e8f2e4}
+button{background:#b7f26d;color:#07110b;border:0;padding:10px 18px;border-radius:999px;font-weight:700;cursor:pointer;margin-top:12px}
 button.ghost{background:transparent;color:#b7f26d;border:1px solid #2c4d34}
-button.small{padding:8px 14px;margin-top:8px;font-size:13px}
-#msg{white-space:pre-wrap;margin-top:16px;font-size:14px} .hidden{display:none}
-.preview{margin-top:14px;border:1px solid #2c4d34;border-radius:12px;padding:14px;background:#07110b}
-.preview img{max-width:100%;max-height:420px;display:block;margin:10px auto;border-radius:8px;background:#fff}
+button.small{padding:7px 13px;margin-top:6px;font-size:13px}
+.hidden{display:none!important}
+.preview{margin-top:12px;border:1px solid #2c4d34;border-radius:12px;padding:12px;background:#07110b}
+.preview img{max-width:100%;max-height:300px;display:block;margin:8px auto;border-radius:8px;background:#fff}
 .preview .meta{font-size:13px;color:#b9cdb2;word-break:break-all}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.current{margin-top:14px;border:1px dashed #2c4d34;border-radius:12px;padding:14px;font-size:13px;color:#b9cdb2}
-.current img{max-width:160px;max-height:220px;display:block;margin:8px 0;border-radius:6px;background:#fff}
-.version{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #23402a;padding:10px 0}.version img{width:64px;height:84px;object-fit:cover;margin:0}.version .grow{flex:1}
-h2{font-size:16px;margin:22px 0 4px;color:#b7f26d}
-</style></head><body><div class="card">
-<h1>jeffsec.in <span class="lime">Admin</span></h1>
+.current{margin-top:12px;border:1px dashed #2c4d34;border-radius:12px;padding:12px;font-size:13px;color:#b9cdb2;max-height:46vh;overflow-y:auto}
+.current img{max-width:120px;max-height:160px;display:block;margin:6px 0;border-radius:6px;background:#fff}
+.version{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #23402a;padding:9px 0}
+.version img{width:52px;height:68px;object-fit:cover;margin:0}.version .grow{flex:1;min-width:0}
+.check{display:flex;gap:9px;align-items:center;font-size:14px}.check input{width:auto;transform:scale(1.25)}
+@media(max-width:1020px){#panel{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){body{padding:10px}#panel{grid-template-columns:1fr}.current{max-height:none}h1{font-size:19px}}
+</style></head><body>
+<header><h1>jeffsec.in <span class="lime">Admin</span></h1><div class="spacer"></div><button id="logoutBtn" class="ghost small hidden" style="margin:0">Log out</button></header>
+<div id="msg" class="toast" role="status"></div>
+<div class="card">
 <div id="login">
 <label>Password</label><input id="pw" type="password" autocomplete="current-password">
 <button id="loginBtn">Log in</button>
 </div>
 <div id="panel" class="hidden">
+<section class="col">
 <h2>Document</h2>
 <label>Document</label>
 <select id="doc"><option value="resume">CV / Résumé</option><option value="csa">EC-Council CSA certificate</option><option value="cicsa">CICSA certificate</option><option value="experience">Experience certificate</option></select>
-<div id="docCurrent" class="current hidden"></div>
 <label>PDF file (max 2.5 MB, scanned for QID/passport before publish)</label>
 <input id="file" type="file" accept="application/pdf">
 <div class="row"><button id="clearFile" class="ghost small hidden">✕ Clear selected file</button></div>
@@ -36,15 +51,17 @@ h2{font-size:16px;margin:22px 0 4px;color:#b7f26d}
 <img id="docPreviewImg" alt="PDF page 1 preview">
 <div class="row"><button id="publishBtn">Publish this PDF</button><button id="cancelDoc" class="ghost">Cancel</button></div>
 </div>
-
+<div id="docCurrent" class="current hidden"></div>
+</section>
+<section class="col">
 <h2>Settings</h2>
-<label><input id="open" type="checkbox" style="width:auto"> Open to work</label>
+<label class="check"><input id="open" type="checkbox"> Open to work</label>
 <label>Contact email</label><input id="email" type="email">
 <label>Contact phone</label><input id="phone" type="tel">
 <button id="saveBtn" class="ghost">Save settings</button>
-
+</section>
+<section class="col">
 <h2>Profile photo</h2>
-<div id="photoCurrent" class="current hidden"></div>
 <label>Profile photo (PNG/JPG)</label><input id="photo" type="file" accept="image/*">
 <div class="row"><button id="clearPhoto" class="ghost small hidden">✕ Clear selected photo</button></div>
 <div id="photoPreview" class="preview hidden">
@@ -52,13 +69,16 @@ h2{font-size:16px;margin:22px 0 4px;color:#b7f26d}
 <img id="photoPreviewImg" alt="Photo preview">
 <div class="row"><button id="publishPhotoBtn">Publish this photo</button><button id="cancelPhoto" class="ghost">Cancel</button></div>
 </div>
-<br><button id="logoutBtn" class="ghost">Log out</button>
+<div id="photoCurrent" class="current hidden"></div>
+</section>
 </div>
-<p id="msg"></p></div>
+</div>
 <script type="module">
 import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-const $=id=>document.getElementById(id); const msg=t=>$('msg').textContent=t;
+const $=id=>document.getElementById(id);
+let toastTimer;
+const msg=t=>{const el=$('msg');el.textContent=t;el.className='toast show '+(t.includes('❌')?'err':'ok');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),4500);};
 const fmtDate=t=>t?new Date(t).toLocaleString():'unknown date';
 const fmtSize=n=>n?Math.round(n/1024)+' KB':'';
 let state=null, pendingDoc=null, pendingPhoto=null;
@@ -108,7 +128,7 @@ function renderPhotoCurrent(){
   if(!confirm('Restore this photo? It becomes current; the others stay in history.'))return;
   try{await api('restore',{kind:'photo',url:decodeURIComponent(rb.dataset.url)});msg('Photo restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}});
 }
-async function check(){try{await fetch('/api/admin?action=me').then(r=>{if(!r.ok)throw 0});$('login').classList.add('hidden');$('panel').classList.remove('hidden');await loadState();}catch{}}
+async function check(){try{await fetch('/api/admin?action=me').then(r=>{if(!r.ok)throw 0});$('login').classList.add('hidden');$('panel').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');document.body.classList.add('authed');await loadState();}catch{}}
 $('loginBtn').onclick=async()=>{try{await api('login',{password:$('pw').value});msg('Logged in ✅');check();}catch(e){msg('❌ '+e.message)}};
 $('logoutBtn').onclick=async()=>{await api('logout');location.reload();};
 $('saveBtn').onclick=async()=>{try{await api('settings',{openToWork:$('open').checked,contactEmail:$('email').value,contactPhone:$('phone').value});msg('Settings saved ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
