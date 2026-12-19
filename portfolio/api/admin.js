@@ -69,14 +69,35 @@ const ID_RULES = [
 ];
 export function scanText(text) { return ID_RULES.filter(([, re]) => re.test(text)).map(([label]) => label); }
 
+const MAX_VERSIONS = 7;
+function docVersion(d){ return d ? { pdf:d.pdf, preview:d.preview||null, text:d.text||'', bytes:d.bytes||null, updatedAt:d.updatedAt||null, width:d.width||1489, height:d.height||2105 } : null; }
+function normalizeDoc(d){
+  if(!d) return d;
+  let hist = Array.isArray(d.history) ? d.history.filter(v=>v?.pdf) : [];
+  if(!hist.length && d.previous?.pdf) hist=[docVersion(d.previous)];
+  // dedupe by pdf, exclude current, cap 6 previous (7 total)
+  const seen=new Set([d.pdf]); hist=hist.filter(v=>!seen.has(v.pdf)&&seen.add(v.pdf)).slice(0,MAX_VERSIONS-1);
+  return { ...docVersion(d), history:hist, previous:hist[0]||null };
+}
+function normalizeState(state){
+  state.documents=state.documents||{}; state.settings=state.settings||{};
+  for(const id of Object.keys(state.documents)) state.documents[id]=normalizeDoc(state.documents[id]);
+  const st=state.settings;
+  let ph=Array.isArray(st.photoHistory)?st.photoHistory.filter(v=>v?.url):[];
+  if(!ph.length && st.photoPrevious?.url) ph=[st.photoPrevious];
+  const seen=new Set([st.photo]); ph=ph.filter(v=>!seen.has(v.url)&&seen.add(v.url)).slice(0,MAX_VERSIONS-1);
+  st.photoHistory=ph; st.photoPrevious=ph[0]||null;
+  return state;
+}
+
 async function getState() {
   try {
     const { blobs } = await list({ prefix: 'admin/state', limit: 100 }); blobs.sort((a,b)=>new Date(b.uploadedAt)-new Date(a.uploadedAt));
-    if (!blobs.length) return { documents: {}, settings: {}, backups: [] };
+    if (!blobs.length) return normalizeState({ documents: {}, settings: {}, backups: [] });
     const r = await fetch(blobs[0].url, { cache: 'no-store' });
-    if (!r.ok) return { documents: {}, settings: {}, backups: [] };
-    return await r.json();
-  } catch { return { documents: {}, settings: {}, backups: [] }; }
+    if (!r.ok) return normalizeState({ documents: {}, settings: {}, backups: [] });
+    return normalizeState(await r.json());
+  } catch { return normalizeState({ documents: {}, settings: {}, backups: [] }); }
 }
 async function saveState(state) {
   await put('admin/state-'+Date.now()+'.json', JSON.stringify(state), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 });
@@ -91,9 +112,11 @@ function referencedUrls(state){
   const urls=new Set();
   for(const d of Object.values(state.documents||{})){
     if(d?.pdf)urls.add(d.pdf); if(d?.preview)urls.add(d.preview);
+    for(const v of (d?.history||[])){ if(v?.pdf)urls.add(v.pdf); if(v?.preview)urls.add(v.preview); }
     if(d?.previous?.pdf)urls.add(d.previous.pdf); if(d?.previous?.preview)urls.add(d.previous.preview);
   }
   if(state.settings?.photo)urls.add(state.settings.photo);
+  for(const v of (state.settings?.photoHistory||[])) if(v?.url)urls.add(v.url);
   if(state.settings?.photoPrevious?.url)urls.add(state.settings.photoPrevious.url);
   return urls;
 }
@@ -169,9 +192,9 @@ export default async function handler(req, res) {
       }
       const state = await getState();
       state.documents = state.documents || {};
-      const old = state.documents[id] || null;
-      const previous = old ? { pdf: old.pdf, preview: old.preview || null, text: old.text || '', bytes: old.bytes || null, updatedAt: old.updatedAt || null, width: old.width || 1489, height: old.height || 2105 } : null;
-      state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105, previous };
+      const old = state.documents[id] ? normalizeDoc(state.documents[id]) : null;
+      const history = old ? [docVersion(old), ...(old.history||[])].slice(0, MAX_VERSIONS-1) : [];
+      state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105, history, previous: history[0] || null };
       await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, document: state.documents[id] });
     }
@@ -182,8 +205,9 @@ export default async function handler(req, res) {
       const ts = Date.now();
       const blob = await put(`admin/photo-${ts}.png`, img, { access: 'public', addRandomSuffix: false, contentType: 'image/png' });
       const state = await getState();
-      const prevPhoto = state.settings?.photo ? { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null } : null;
-      state.settings = { ...(state.settings || {}), photo: blob.url, photoUpdatedAt: ts, photoPrevious: prevPhoto };
+      const oldPhoto = state.settings?.photo ? { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null, bytes: state.settings.photoBytes || null } : null;
+      const photoHistory = [...(oldPhoto?[oldPhoto]:[]), ...(state.settings?.photoHistory||[])].slice(0, MAX_VERSIONS-1);
+      state.settings = { ...(state.settings || {}), photo: blob.url, photoUpdatedAt: ts, photoBytes: img.length, photoHistory, photoPrevious: photoHistory[0] || null };
       await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, photo: blob.url });
     }
@@ -191,19 +215,25 @@ export default async function handler(req, res) {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
       const state = await getState();
       if (body.kind === 'photo') {
-        const prev = state.settings?.photoPrevious;
-        if (!prev?.url) return json(res, 400, { error: 'No previous photo to restore' });
-        const cur = { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null };
-        state.settings = { ...(state.settings || {}), photo: prev.url, photoUpdatedAt: prev.updatedAt, photoPrevious: cur };
-        await saveState(state);
-        return json(res, 200, { ok: true, photo: state.settings.photo });
+        const hist = state.settings?.photoHistory || [];
+        const idx = body.url ? hist.findIndex(v=>v.url===body.url) : 0;
+        if (idx < 0 || !hist[idx]?.url) return json(res, 400, { error: 'No previous photo to restore' });
+        const target = hist[idx];
+        const cur = { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null, bytes: state.settings.photoBytes || null };
+        const photoHistory = [cur, ...hist.filter((_,i)=>i!==idx)].slice(0, MAX_VERSIONS-1);
+        state.settings = { ...(state.settings || {}), photo: target.url, photoUpdatedAt: target.updatedAt, photoBytes: target.bytes || null, photoHistory, photoPrevious: photoHistory[0] || null };
+        await saveState(state); await cleanup(state);
+        return json(res, 200, { ok: true, photo: state.settings.photo, settings: state.settings });
       }
       const id = body.id;
       if (!DOC_IDS.includes(id)) return json(res, 400, { error: 'Unknown document' });
-      const cur = state.documents?.[id];
-      if (!cur?.previous?.pdf) return json(res, 400, { error: 'No previous version to restore' });
-      const prev = cur.previous;
-      state.documents[id] = { ...prev, previous: { pdf: cur.pdf, preview: cur.preview || null, text: cur.text || '', bytes: cur.bytes || null, updatedAt: cur.updatedAt || null, width: cur.width || 1489, height: cur.height || 2105 } };
+      const cur = state.documents?.[id] ? normalizeDoc(state.documents[id]) : null;
+      const hist = cur?.history || [];
+      const idx = body.pdf ? hist.findIndex(v=>v.pdf===body.pdf) : 0;
+      if (!cur || idx < 0 || !hist[idx]?.pdf) return json(res, 400, { error: 'No previous version to restore' });
+      const target = hist[idx];
+      const history = [docVersion(cur), ...hist.filter((_,i)=>i!==idx)].slice(0, MAX_VERSIONS-1);
+      state.documents[id] = { ...docVersion(target), history, previous: history[0] || null };
       await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, document: state.documents[id] });
     }

@@ -15,6 +15,7 @@ button.small{padding:8px 14px;margin-top:8px;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .current{margin-top:14px;border:1px dashed #2c4d34;border-radius:12px;padding:14px;font-size:13px;color:#b9cdb2}
 .current img{max-width:160px;max-height:220px;display:block;margin:8px 0;border-radius:6px;background:#fff}
+.version{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #23402a;padding:10px 0}.version img{width:64px;height:84px;object-fit:cover;margin:0}.version .grow{flex:1}
 h2{font-size:16px;margin:22px 0 4px;color:#b7f26d}
 </style></head><body><div class="card">
 <h1>jeffsec.in <span class="lime">Admin</span></h1>
@@ -67,31 +68,45 @@ async function loadState(){
  $('open').checked=!!state.settings?.openToWork;$('email').value=state.settings?.contactEmail||'';$('phone').value=state.settings?.contactPhone||'';
  renderDocCurrent(); renderPhotoCurrent();
 }
+function docHistory(d){
+ if(Array.isArray(d.history)&&d.history.length)return d.history;
+ return d.previous?[d.previous]:[];
+}
 function renderDocCurrent(){
  const d=state?.documents?.[$('doc').value]; const box=$('docCurrent');
  if(!d){box.classList.add('hidden');box.innerHTML='';return;}
+ const hist=docHistory(d);
  box.classList.remove('hidden');
- box.innerHTML='<b>Currently on website</b> — updated '+fmtDate(d.updatedAt)+' '+fmtSize(d.bytes)
-  +(d.preview?'<img src="'+d.preview+'" alt="Current preview">':'')
-  +(d.previous?'<div><b>Previous version</b> — '+fmtDate(d.previous.updatedAt)+' '+fmtSize(d.previous.bytes)
-    +(d.previous.preview?'<img src="'+d.previous.preview+'" alt="Previous preview">':'')
-    +'<button class="ghost small" id="restoreDoc">↩ Restore previous version</button></div>'
-    :'<div>No previous version yet.</div>');
- const rb=$('restoreDoc');
- if(rb)rb.onclick=async()=>{if(!confirm('Restore the previous version? The current one becomes the previous, so you can restore again to undo.'))return;
-  try{await api('restore',{id:$('doc').value});msg('Previous version restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
+ box.innerHTML='<b>Versions</b> — keeping last 7 (current + up to 6 previous)'
+  +'<div class="version">'+(d.preview?'<img src="'+d.preview+'" alt="Current preview">':'')
+  +'<div class="grow"><b>Currently on website</b><br>'+fmtDate(d.updatedAt)+' · '+fmtSize(d.bytes)+'</div></div>'
+  +(hist.length?hist.map((v,i)=>'<div class="version">'+(v.preview?'<img src="'+v.preview+'" alt="Version preview">':'')
+    +'<div class="grow"><b>Previous '+(i+1)+'</b><br>'+fmtDate(v.updatedAt)+' · '+fmtSize(v.bytes)+'</div>'
+    +'<button class="ghost small restoreDoc" data-pdf="'+encodeURIComponent(v.pdf)+'">↩ Restore</button></div>').join('')
+    :'<div>No previous versions yet.</div>');
+ box.querySelectorAll('.restoreDoc').forEach(rb=>rb.onclick=async()=>{
+  if(!confirm('Restore this version? It becomes current; the others stay in history.'))return;
+  try{await api('restore',{id:$('doc').value,pdf:decodeURIComponent(rb.dataset.pdf)});msg('Version restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}});
+}
+function photoHistory(s){
+ if(Array.isArray(s.photoHistory)&&s.photoHistory.length)return s.photoHistory;
+ return s.photoPrevious?.url?[s.photoPrevious]:[];
 }
 function renderPhotoCurrent(){
  const s=state?.settings||{}; const box=$('photoCurrent');
  if(!s.photo){box.classList.add('hidden');box.innerHTML='';return;}
+ const hist=photoHistory(s);
  box.classList.remove('hidden');
- box.innerHTML='<b>Current photo</b> — updated '+fmtDate(s.photoUpdatedAt)+'<img src="'+s.photo+'" alt="Current photo">'
-  +(s.photoPrevious?.url?'<div><b>Previous photo</b> — '+fmtDate(s.photoPrevious.updatedAt)+'<img src="'+s.photoPrevious.url+'" alt="Previous photo">'
-    +'<button class="ghost small" id="restorePhoto">↩ Restore previous photo</button></div>'
-    :'<div>No previous photo yet.</div>');
- const rb=$('restorePhoto');
- if(rb)rb.onclick=async()=>{if(!confirm('Restore the previous photo? The current one becomes the previous, so you can restore again to undo.'))return;
-  try{await api('restore',{kind:'photo'});msg('Previous photo restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
+ box.innerHTML='<b>Photo versions</b> — keeping last 7 (current + up to 6 previous)'
+  +'<div class="version"><img src="'+s.photo+'" alt="Current photo">'
+  +'<div class="grow"><b>Current photo</b><br>'+fmtDate(s.photoUpdatedAt)+(s.photoBytes?' · '+fmtSize(s.photoBytes):'')+'</div></div>'
+  +(hist.length?hist.map((v,i)=>'<div class="version"><img src="'+v.url+'" alt="Previous photo">'
+    +'<div class="grow"><b>Previous '+(i+1)+'</b><br>'+fmtDate(v.updatedAt)+(v.bytes?' · '+fmtSize(v.bytes):'')+'</div>'
+    +'<button class="ghost small restorePhoto" data-url="'+encodeURIComponent(v.url)+'">↩ Restore</button></div>').join('')
+    :'<div>No previous photos yet.</div>');
+ box.querySelectorAll('.restorePhoto').forEach(rb=>rb.onclick=async()=>{
+  if(!confirm('Restore this photo? It becomes current; the others stay in history.'))return;
+  try{await api('restore',{kind:'photo',url:decodeURIComponent(rb.dataset.url)});msg('Photo restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}});
 }
 async function check(){try{await fetch('/api/admin?action=me').then(r=>{if(!r.ok)throw 0});$('login').classList.add('hidden');$('panel').classList.remove('hidden');await loadState();}catch{}}
 $('loginBtn').onclick=async()=>{try{await api('login',{password:$('pw').value});msg('Logged in ✅');check();}catch(e){msg('❌ '+e.message)}};
@@ -127,7 +142,7 @@ $('publishBtn').onclick=async()=>{
  try{msg('Scanning and publishing…');
   await api('upload',pendingDoc);
   clearDocSelection();await loadState();
-  msg('Published ✅ PDF + preview + readable text updated together. Previous version kept for restore.');
+  msg('Published ✅ PDF + preview + readable text updated together. Last 7 versions kept; older auto-deleted.');
  }catch(e){msg('❌ '+e.message)}
 };
 
@@ -148,7 +163,7 @@ $('photo').onchange=async()=>{
 };
 $('publishPhotoBtn').onclick=async()=>{
  if(!pendingPhoto)return msg('Choose a photo first');
- try{await api('photo',pendingPhoto);clearPhotoSelection();await loadState();msg('Photo published ✅ Previous photo kept for restore.');}
+ try{await api('photo',pendingPhoto);clearPhotoSelection();await loadState();msg('Photo published ✅ Last 7 photos kept; older auto-deleted.');}
  catch(e){msg('❌ '+e.message)}
 };
 check();
