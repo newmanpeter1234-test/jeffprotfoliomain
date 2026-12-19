@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/assets/jeffresume(.*)",
-      "destination": "/documents/jefrine-resume-v7.pdf"
+      "destination": "/documents/jefrine-correya-resume.pdf"
     },
     {
       "source": "/media/astra-hero.mp4",
@@ -54,7 +54,7 @@
       ]
     },
     {
-      "source": "/documents/jefrine-resume-v7.pdf",
+      "source": "/documents/jefrine-correya-resume.pdf",
       "headers": [
         {
           "key": "Content-Disposition",

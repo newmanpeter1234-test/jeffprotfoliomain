@@ -42,7 +42,7 @@ export const profile = {
   linkedin: 'https://www.linkedin.com/in/jefrine07',
   github: gh,
   site: live,
-  resume: '/documents/jefrine-resume-v7.pdf',
+  resume: '/documents/jefrine-correya-resume.pdf',
   experience: '1+',
   languages: ['Malayalam', 'English', 'Kannada', 'Tamil'],
   bio: 'I’m Jefrine Correya, an EC-Council Certified SOC Analyst (CSA v1) based in Doha, Qatar. I work at the intersection of security operations, web application testing, and automation—turning logs and alerts into context that helps people respond.',
