@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { put, list } from '@vercel/blob';
+import { put, list, del } from '@vercel/blob';
 
 export const config = { maxDuration: 60 };
 const MAX_PDF = 2.5 * 1024 * 1024;
@@ -82,6 +82,34 @@ async function saveState(state) {
   await put('admin/state-'+Date.now()+'.json', JSON.stringify(state), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 });
 }
 
+async function listAll() {
+  let cursor, blobs=[];
+  do { const r=await list({prefix:'admin/',limit:1000,cursor}); blobs.push(...r.blobs); cursor=r.cursor; } while(cursor);
+  return blobs;
+}
+function referencedUrls(state){
+  const urls=new Set();
+  for(const d of Object.values(state.documents||{})){
+    if(d?.pdf)urls.add(d.pdf); if(d?.preview)urls.add(d.preview);
+    if(d?.previous?.pdf)urls.add(d.previous.pdf); if(d?.previous?.preview)urls.add(d.previous.preview);
+  }
+  if(state.settings?.photo)urls.add(state.settings.photo);
+  if(state.settings?.photoPrevious?.url)urls.add(state.settings.photoPrevious.url);
+  return urls;
+}
+async function cleanup(state){
+  try{
+    const blobs=await listAll();
+    const keep=referencedUrls(state);
+    const states=blobs.filter(b=>/admin\/state-\d+\.json$/.test(b.pathname)||b.pathname==='admin/state.json')
+      .sort((a,b)=>new Date(b.uploadedAt)-new Date(a.uploadedAt));
+    states.slice(0,2).forEach(b=>keep.add(b.url));
+    const dead=blobs.filter(b=>!keep.has(b.url));
+    if(dead.length) await del(dead.map(b=>b.url));
+    return {deleted:dead.length, kept:blobs.length-dead.length};
+  }catch{ return {deleted:0,kept:-1}; }
+}
+
 export default async function handler(req, res) {
   const url = new URL(req.url, 'https://x');
   const action = url.searchParams.get('action') || '';
@@ -106,11 +134,16 @@ export default async function handler(req, res) {
       return json(res, 200, { ok: true });
     }
     if (req.method === 'GET' && action === 'me') return json(res, 200, { ok: true });
+    if (req.method === 'GET' && action === 'usage') {
+      const blobs = await listAll();
+      return json(res, 200, { files: blobs.length, bytes: blobs.reduce((a,b)=>a+(b.size||0),0),
+        byType: blobs.reduce((a,b)=>{const k=b.pathname.includes('state')?'state':b.pathname.endsWith('.pdf')?'pdf':b.pathname.includes('photo')?'photo':'preview/other';a[k]=(a[k]||0)+1;return a;},{}) });
+    }
     if (req.method === 'POST' && action === 'settings') {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
       const state = await getState();
       state.settings = { ...(state.settings || {}), openToWork: !!body.openToWork, contactEmail: String(body.contactEmail || '').slice(0, 120), contactPhone: String(body.contactPhone || '').slice(0, 40) };
-      await saveState(state);
+      await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, settings: state.settings });
     }
     if (req.method === 'POST' && action === 'upload') {
@@ -139,7 +172,7 @@ export default async function handler(req, res) {
       const old = state.documents[id] || null;
       const previous = old ? { pdf: old.pdf, preview: old.preview || null, text: old.text || '', bytes: old.bytes || null, updatedAt: old.updatedAt || null, width: old.width || 1489, height: old.height || 2105 } : null;
       state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105, previous };
-      await saveState(state);
+      await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, document: state.documents[id] });
     }
     if (req.method === 'POST' && action === 'photo') {
@@ -151,7 +184,7 @@ export default async function handler(req, res) {
       const state = await getState();
       const prevPhoto = state.settings?.photo ? { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null } : null;
       state.settings = { ...(state.settings || {}), photo: blob.url, photoUpdatedAt: ts, photoPrevious: prevPhoto };
-      await saveState(state);
+      await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, photo: blob.url });
     }
     if (req.method === 'POST' && action === 'restore') {
@@ -171,7 +204,7 @@ export default async function handler(req, res) {
       if (!cur?.previous?.pdf) return json(res, 400, { error: 'No previous version to restore' });
       const prev = cur.previous;
       state.documents[id] = { ...prev, previous: { pdf: cur.pdf, preview: cur.preview || null, text: cur.text || '', bytes: cur.bytes || null, updatedAt: cur.updatedAt || null, width: cur.width || 1489, height: cur.height || 2105 } };
-      await saveState(state);
+      await saveState(state); await cleanup(state);
       return json(res, 200, { ok: true, document: state.documents[id] });
     }
     return json(res, 404, { error: 'Unknown action' });
