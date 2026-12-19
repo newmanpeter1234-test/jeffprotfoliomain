@@ -7,7 +7,15 @@ h1{font-size:24px} .lime{color:#b7f26d} label{display:block;margin:14px 0 6px;fo
 input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #2c4d34;background:#07110b;color:#e8f2e4;box-sizing:border-box}
 button{background:#b7f26d;color:#07110b;border:0;padding:12px 20px;border-radius:999px;font-weight:700;cursor:pointer;margin-top:16px}
 button.ghost{background:transparent;color:#b7f26d;border:1px solid #2c4d34}
+button.small{padding:8px 14px;margin-top:8px;font-size:13px}
 #msg{white-space:pre-wrap;margin-top:16px;font-size:14px} .hidden{display:none}
+.preview{margin-top:14px;border:1px solid #2c4d34;border-radius:12px;padding:14px;background:#07110b}
+.preview img{max-width:100%;max-height:420px;display:block;margin:10px auto;border-radius:8px;background:#fff}
+.preview .meta{font-size:13px;color:#b9cdb2;word-break:break-all}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.current{margin-top:14px;border:1px dashed #2c4d34;border-radius:12px;padding:14px;font-size:13px;color:#b9cdb2}
+.current img{max-width:160px;max-height:220px;display:block;margin:8px 0;border-radius:6px;background:#fff}
+h2{font-size:16px;margin:22px 0 4px;color:#b7f26d}
 </style></head><body><div class="card">
 <h1>jeffsec.in <span class="lime">Admin</span></h1>
 <div id="login">
@@ -15,17 +23,34 @@ button.ghost{background:transparent;color:#b7f26d;border:1px solid #2c4d34}
 <button id="loginBtn">Log in</button>
 </div>
 <div id="panel" class="hidden">
+<h2>Document</h2>
 <label>Document</label>
 <select id="doc"><option value="resume">CV / Résumé</option><option value="csa">EC-Council CSA certificate</option><option value="cicsa">CICSA certificate</option><option value="experience">Experience certificate</option></select>
+<div id="docCurrent" class="current hidden"></div>
 <label>PDF file (max 2.5 MB, scanned for QID/passport before publish)</label>
 <input id="file" type="file" accept="application/pdf">
-<button id="uploadBtn">Upload &amp; publish</button>
+<div class="row"><button id="clearFile" class="ghost small hidden">✕ Clear selected file</button></div>
+<div id="docPreview" class="preview hidden">
+<div class="meta" id="docPreviewMeta"></div>
+<img id="docPreviewImg" alt="PDF page 1 preview">
+<div class="row"><button id="publishBtn">Publish this PDF</button><button id="cancelDoc" class="ghost">Cancel</button></div>
+</div>
+
+<h2>Settings</h2>
 <label><input id="open" type="checkbox" style="width:auto"> Open to work</label>
 <label>Contact email</label><input id="email" type="email">
 <label>Contact phone</label><input id="phone" type="tel">
 <button id="saveBtn" class="ghost">Save settings</button>
+
+<h2>Profile photo</h2>
+<div id="photoCurrent" class="current hidden"></div>
 <label>Profile photo (PNG/JPG)</label><input id="photo" type="file" accept="image/*">
-<button id="photoBtn" class="ghost">Upload photo</button>
+<div class="row"><button id="clearPhoto" class="ghost small hidden">✕ Clear selected photo</button></div>
+<div id="photoPreview" class="preview hidden">
+<div class="meta" id="photoPreviewMeta"></div>
+<img id="photoPreviewImg" alt="Photo preview">
+<div class="row"><button id="publishPhotoBtn">Publish this photo</button><button id="cancelPhoto" class="ghost">Cancel</button></div>
+</div>
 <br><button id="logoutBtn" class="ghost">Log out</button>
 </div>
 <p id="msg"></p></div>
@@ -33,16 +58,55 @@ button.ghost{background:transparent;color:#b7f26d;border:1px solid #2c4d34}
 import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 const $=id=>document.getElementById(id); const msg=t=>$('msg').textContent=t;
+const fmtDate=t=>t?new Date(t).toLocaleString():'unknown date';
+const fmtSize=n=>n?Math.round(n/1024)+' KB':'';
+let state=null, pendingDoc=null, pendingPhoto=null;
 async function api(action,body){const r=await fetch('/api/admin?action='+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error((d.error||r.status)+(d.labels?' — '+d.labels.join(', '):''));return d;}
-async function check(){try{await fetch('/api/admin?action=me').then(r=>{if(!r.ok)throw 0});$('login').classList.add('hidden');$('panel').classList.remove('hidden');
- const s=await fetch('/api/admin?action=state').then(r=>r.json());$('open').checked=!!s.settings?.openToWork;$('email').value=s.settings?.contactEmail||'';$('phone').value=s.settings?.contactPhone||'';}catch{}}
+async function loadState(){
+ state=await fetch('/api/admin?action=state').then(r=>r.json());
+ $('open').checked=!!state.settings?.openToWork;$('email').value=state.settings?.contactEmail||'';$('phone').value=state.settings?.contactPhone||'';
+ renderDocCurrent(); renderPhotoCurrent();
+}
+function renderDocCurrent(){
+ const d=state?.documents?.[$('doc').value]; const box=$('docCurrent');
+ if(!d){box.classList.add('hidden');box.innerHTML='';return;}
+ box.classList.remove('hidden');
+ box.innerHTML='<b>Currently on website</b> — updated '+fmtDate(d.updatedAt)+' '+fmtSize(d.bytes)
+  +(d.preview?'<img src="'+d.preview+'" alt="Current preview">':'')
+  +(d.previous?'<div><b>Previous version</b> — '+fmtDate(d.previous.updatedAt)+' '+fmtSize(d.previous.bytes)
+    +(d.previous.preview?'<img src="'+d.previous.preview+'" alt="Previous preview">':'')
+    +'<button class="ghost small" id="restoreDoc">↩ Restore previous version</button></div>'
+    :'<div>No previous version yet.</div>');
+ const rb=$('restoreDoc');
+ if(rb)rb.onclick=async()=>{if(!confirm('Restore the previous version? The current one becomes the previous, so you can restore again to undo.'))return;
+  try{await api('restore',{id:$('doc').value});msg('Previous version restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
+}
+function renderPhotoCurrent(){
+ const s=state?.settings||{}; const box=$('photoCurrent');
+ if(!s.photo){box.classList.add('hidden');box.innerHTML='';return;}
+ box.classList.remove('hidden');
+ box.innerHTML='<b>Current photo</b> — updated '+fmtDate(s.photoUpdatedAt)+'<img src="'+s.photo+'" alt="Current photo">'
+  +(s.photoPrevious?.url?'<div><b>Previous photo</b> — '+fmtDate(s.photoPrevious.updatedAt)+'<img src="'+s.photoPrevious.url+'" alt="Previous photo">'
+    +'<button class="ghost small" id="restorePhoto">↩ Restore previous photo</button></div>'
+    :'<div>No previous photo yet.</div>');
+ const rb=$('restorePhoto');
+ if(rb)rb.onclick=async()=>{if(!confirm('Restore the previous photo? The current one becomes the previous, so you can restore again to undo.'))return;
+  try{await api('restore',{kind:'photo'});msg('Previous photo restored ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
+}
+async function check(){try{await fetch('/api/admin?action=me').then(r=>{if(!r.ok)throw 0});$('login').classList.add('hidden');$('panel').classList.remove('hidden');await loadState();}catch{}}
 $('loginBtn').onclick=async()=>{try{await api('login',{password:$('pw').value});msg('Logged in ✅');check();}catch(e){msg('❌ '+e.message)}};
 $('logoutBtn').onclick=async()=>{await api('logout');location.reload();};
-$('saveBtn').onclick=async()=>{try{await api('settings',{openToWork:$('open').checked,contactEmail:$('email').value,contactPhone:$('phone').value});msg('Settings saved ✅');}catch(e){msg('❌ '+e.message)}};
+$('saveBtn').onclick=async()=>{try{await api('settings',{openToWork:$('open').checked,contactEmail:$('email').value,contactPhone:$('phone').value});msg('Settings saved ✅');await loadState();}catch(e){msg('❌ '+e.message)}};
+$('doc').onchange=()=>{clearDocSelection();renderDocCurrent();};
 const b64=buf=>{let s='';const b=new Uint8Array(buf);for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
-$('uploadBtn').onclick=async()=>{
- const f=$('file').files[0]; if(!f)return msg('Choose a PDF first');
- try{msg('Reading PDF, rendering preview, scanning…');
+
+function clearDocSelection(){pendingDoc=null;$('file').value='';$('docPreview').classList.add('hidden');$('clearFile').classList.add('hidden');}
+$('clearFile').onclick=()=>{clearDocSelection();msg('Selected file cleared.');};
+$('cancelDoc').onclick=()=>{clearDocSelection();msg('Cancelled — nothing published.');};
+$('file').onchange=async()=>{
+ const f=$('file').files[0]; if(!f){clearDocSelection();return;}
+ $('clearFile').classList.remove('hidden');
+ try{msg('Reading PDF preview…');
   const buf=await f.arrayBuffer();
   const pdf=await pdfjs.getDocument({data:buf.slice(0)}).promise;
   let text='';
@@ -50,11 +114,42 @@ $('uploadBtn').onclick=async()=>{
   const page=await pdf.getPage(1);const vp=page.getViewport({scale:2});
   const canvas=document.createElement('canvas');canvas.width=vp.width;canvas.height=vp.height;
   await page.render({canvasContext:canvas.getContext('2d'),viewport:vp}).promise;
-  const preview=canvas.toDataURL('image/png').split(',')[1];
-  const d=await api('upload',{id:$('doc').value,pdfBase64:b64(buf),previewBase64:preview,text,width:Math.round(vp.width),height:Math.round(vp.height)});
-  msg('Published ✅ PDF + preview + readable text updated together.');
- }catch(e){msg('❌ '+e.message)}};
-$('photoBtn').onclick=async()=>{const f=$('photo').files[0];if(!f)return msg('Choose a photo');
- try{await api('photo',{imageBase64:b64(await f.arrayBuffer())});msg('Photo uploaded ✅');}catch(e){msg('❌ '+e.message)}};
+  const previewDataUrl=canvas.toDataURL('image/png');
+  pendingDoc={id:$('doc').value,pdfBase64:b64(buf),previewBase64:previewDataUrl.split(',')[1],text,width:Math.round(vp.width),height:Math.round(vp.height)};
+  $('docPreviewImg').src=previewDataUrl;
+  $('docPreviewMeta').textContent='Preview before publish: '+f.name+' · '+fmtSize(f.size)+' · '+pdf.numPages+' page(s). Nothing is live yet.';
+  $('docPreview').classList.remove('hidden');
+  msg('Check the preview, then Publish or Cancel.');
+ }catch(e){msg('❌ Could not read PDF: '+e.message);clearDocSelection();}
+};
+$('publishBtn').onclick=async()=>{
+ if(!pendingDoc)return msg('Choose a PDF first');
+ try{msg('Scanning and publishing…');
+  await api('upload',pendingDoc);
+  clearDocSelection();await loadState();
+  msg('Published ✅ PDF + preview + readable text updated together. Previous version kept for restore.');
+ }catch(e){msg('❌ '+e.message)}
+};
+
+function clearPhotoSelection(){pendingPhoto=null;$('photo').value='';$('photoPreview').classList.add('hidden');$('clearPhoto').classList.add('hidden');}
+$('clearPhoto').onclick=()=>{clearPhotoSelection();msg('Selected photo cleared.');};
+$('cancelPhoto').onclick=()=>{clearPhotoSelection();msg('Cancelled — nothing published.');};
+$('photo').onchange=async()=>{
+ const f=$('photo').files[0]; if(!f){clearPhotoSelection();return;}
+ $('clearPhoto').classList.remove('hidden');
+ try{
+  const buf=await f.arrayBuffer();
+  pendingPhoto={imageBase64:b64(buf)};
+  $('photoPreviewImg').src=URL.createObjectURL(f);
+  $('photoPreviewMeta').textContent='Preview before publish: '+f.name+' · '+fmtSize(f.size)+'. Nothing is live yet.';
+  $('photoPreview').classList.remove('hidden');
+  msg('Check the preview, then Publish or Cancel.');
+ }catch(e){msg('❌ '+e.message);clearPhotoSelection();}
+};
+$('publishPhotoBtn').onclick=async()=>{
+ if(!pendingPhoto)return msg('Choose a photo first');
+ try{await api('photo',pendingPhoto);clearPhotoSelection();await loadState();msg('Photo published ✅ Previous photo kept for restore.');}
+ catch(e){msg('❌ '+e.message)}
+};
 check();
 </script></body></html>

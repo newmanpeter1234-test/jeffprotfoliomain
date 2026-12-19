@@ -71,7 +71,7 @@ export function scanText(text) { return ID_RULES.filter(([, re]) => re.test(text
 
 async function getState() {
   try {
-    const { blobs } = await list({ prefix: 'admin/state.json', limit: 1 });
+    const { blobs } = await list({ prefix: 'admin/state', limit: 100 }); blobs.sort((a,b)=>new Date(b.uploadedAt)-new Date(a.uploadedAt));
     if (!blobs.length) return { documents: {}, settings: {}, backups: [] };
     const r = await fetch(blobs[0].url, { cache: 'no-store' });
     if (!r.ok) return { documents: {}, settings: {}, backups: [] };
@@ -79,7 +79,7 @@ async function getState() {
   } catch { return { documents: {}, settings: {}, backups: [] }; }
 }
 async function saveState(state) {
-  await put('admin/state.json', JSON.stringify(state), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 });
+  await put('admin/state-'+Date.now()+'.json', JSON.stringify(state), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 0 });
 }
 
 export default async function handler(req, res) {
@@ -136,8 +136,9 @@ export default async function handler(req, res) {
       }
       const state = await getState();
       state.documents = state.documents || {};
-      if (state.documents[id]) { state.backups = [...(state.backups || []), { id, at: ts, ...state.documents[id] }].slice(-20); }
-      state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105 };
+      const old = state.documents[id] || null;
+      const previous = old ? { pdf: old.pdf, preview: old.preview || null, text: old.text || '', bytes: old.bytes || null, updatedAt: old.updatedAt || null, width: old.width || 1489, height: old.height || 2105 } : null;
+      state.documents[id] = { pdf: pdfBlob.url, preview: previewUrl, text: clientText || serverText, bytes: pdf.length, updatedAt: ts, width: body.width || 1489, height: body.height || 2105, previous };
       await saveState(state);
       return json(res, 200, { ok: true, document: state.documents[id] });
     }
@@ -145,10 +146,33 @@ export default async function handler(req, res) {
       const body = JSON.parse((await readBody(req)).toString() || '{}');
       const img = Buffer.from(body.imageBase64 || '', 'base64');
       if (img.length < 100 || img.length > 2 * 1024 * 1024) return json(res, 400, { error: 'Image too large or empty' });
-      const blob = await put(`admin/photo-${Date.now()}.png`, img, { access: 'public', addRandomSuffix: false, contentType: 'image/png' });
-      const state = await getState(); state.settings = { ...(state.settings || {}), photo: blob.url };
+      const ts = Date.now();
+      const blob = await put(`admin/photo-${ts}.png`, img, { access: 'public', addRandomSuffix: false, contentType: 'image/png' });
+      const state = await getState();
+      const prevPhoto = state.settings?.photo ? { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null } : null;
+      state.settings = { ...(state.settings || {}), photo: blob.url, photoUpdatedAt: ts, photoPrevious: prevPhoto };
       await saveState(state);
       return json(res, 200, { ok: true, photo: blob.url });
+    }
+    if (req.method === 'POST' && action === 'restore') {
+      const body = JSON.parse((await readBody(req)).toString() || '{}');
+      const state = await getState();
+      if (body.kind === 'photo') {
+        const prev = state.settings?.photoPrevious;
+        if (!prev?.url) return json(res, 400, { error: 'No previous photo to restore' });
+        const cur = { url: state.settings.photo, updatedAt: state.settings.photoUpdatedAt || null };
+        state.settings = { ...(state.settings || {}), photo: prev.url, photoUpdatedAt: prev.updatedAt, photoPrevious: cur };
+        await saveState(state);
+        return json(res, 200, { ok: true, photo: state.settings.photo });
+      }
+      const id = body.id;
+      if (!DOC_IDS.includes(id)) return json(res, 400, { error: 'Unknown document' });
+      const cur = state.documents?.[id];
+      if (!cur?.previous?.pdf) return json(res, 400, { error: 'No previous version to restore' });
+      const prev = cur.previous;
+      state.documents[id] = { ...prev, previous: { pdf: cur.pdf, preview: cur.preview || null, text: cur.text || '', bytes: cur.bytes || null, updatedAt: cur.updatedAt || null, width: cur.width || 1489, height: cur.height || 2105 } };
+      await saveState(state);
+      return json(res, 200, { ok: true, document: state.documents[id] });
     }
     return json(res, 404, { error: 'Unknown action' });
   } catch (e) {
