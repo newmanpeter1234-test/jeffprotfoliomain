@@ -142,7 +142,7 @@ import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pd
 pdfjs.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
 const $=id=>document.getElementById(id);
 let toastTimer;
-const msg=t=>{const el=$('msg');el.textContent=t;el.className='toast show '+(t.includes('❌')?'err':'ok');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),4500);};
+const msg=t=>{const el=$('msg');const err=t.includes('❌');const clean=t.replace(/[✅❌]/g,'').trim();const icon=err?'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#ff8a7a" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9" stroke-opacity=".45"/><path d="M9 9l6 6M15 9l-6 6"/></svg>':'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#c5f58a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke-opacity=".45"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>';el.innerHTML='<span style="display:inline-flex;vertical-align:-3px;margin-right:8px">'+icon+'</span>'+clean.replace(/</g,'&lt;');el.className='toast show '+(err?'err':'ok');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),4500);};
 const fmtDate=t=>t?new Date(t).toLocaleString():'unknown date';
 const fmtSize=n=>n?Math.round(n/1024)+' KB':'';
 let state=null, pendingDoc=null, pendingPhoto=null;
